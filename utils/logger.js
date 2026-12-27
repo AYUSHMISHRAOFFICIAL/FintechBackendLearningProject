@@ -1,17 +1,25 @@
 const winston = require("winston");
+const { getRequestId } = require("./requestContext");
 
 const SENSITIVE_KEY_PATTERN =
-    /^(password|password_hash|token|access_?token|refresh_?token|jwt|jwt_secret|authorization|secret|database_url|redis_password|connectionstring|cookie|api_?key)$/i;
+    /^(password|password_hash|token|access_?token|refresh_?token|jwt|jwt_secret|authorization|secret|database_url|redis_password|connectionstring|cookie|set[-_]?cookie|api_?key|x[-_]?api[-_]?key|client_?secret|private_?key)$/i;
 
 const CONNECTION_URI_PATTERN =
     /\b(postgres(?:ql)?|rediss?):\/\/[^\s"'`]+/gi;
 
 const BEARER_PATTERN = /\bBearer\s+[A-Za-z0-9\-._~+/]+=*/gi;
 
+const JWT_PATTERN = /\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\b/g;
+
+const SENSITIVE_QUERY_PARAM_PATTERN =
+    /([?&](?:token|access_?token|refresh_?token|jwt|secret|password|api_?key|x-api-key|client_secret|authorization|session|code)=)[^&\s"'`]+/gi;
+
 function sanitizeString(value) {
     return value
         .replace(CONNECTION_URI_PATTERN, "$1://[REDACTED]")
-        .replace(BEARER_PATTERN, "Bearer [REDACTED]");
+        .replace(BEARER_PATTERN, "Bearer [REDACTED]")
+        .replace(JWT_PATTERN, "[REDACTED_JWT]")
+        .replace(SENSITIVE_QUERY_PARAM_PATTERN, "$1[REDACTED]");
 }
 
 function sanitizeLogMeta(value, depth = 0) {
@@ -70,15 +78,24 @@ const logger = winston.createLogger({
                     ? sanitizeString(message)
                     : sanitizeLogMeta(message);
 
-            const metaKeys = Object.keys(meta).filter(
-                (key) => typeof key === "string"
-            );
+            const activeRequestId = meta.requestId || getRequestId();
+            const metaCopy = {};
 
-            if (metaKeys.length === 0) {
+            for (const key of Object.keys(meta)) {
+                if (typeof key === "string") {
+                    metaCopy[key] = meta[key];
+                }
+            }
+
+            if (activeRequestId && !metaCopy.requestId) {
+                metaCopy.requestId = activeRequestId;
+            }
+
+            if (Object.keys(metaCopy).length === 0) {
                 return `[${timestamp}] [${level.toUpperCase()}] ${safeMessage}`;
             }
 
-            const safeMeta = sanitizeLogMeta(meta);
+            const safeMeta = sanitizeLogMeta(metaCopy);
             return `[${timestamp}] [${level.toUpperCase()}] ${safeMessage} | ${JSON.stringify(safeMeta)}`;
         })
     ),
@@ -126,7 +143,7 @@ logger.throttled = function logThrottled(
 
     const payload = suppressedCount > 0
         ? { ...meta, suppressedDuplicates: suppressedCount }
-        : meta;
+        : { ...meta };
 
     const logFn = typeof logger[level] === "function"
         ? logger[level].bind(logger)
@@ -137,5 +154,6 @@ logger.throttled = function logThrottled(
 };
 
 logger.sanitizeLogMeta = sanitizeLogMeta;
+logger.sanitizeString = sanitizeString;
 
 module.exports = logger;

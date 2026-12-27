@@ -2,8 +2,11 @@ const express = require("express");
 require("dotenv").config();
 const helmet = require("helmet");
 const NodeCache = require("node-cache");
-const morgan = require("morgan");
 const logger = require("./utils/logger");
+const {
+  requestTracing,
+  getSafeRequestPath
+} = require("./middleware/requestTracing.middleware");
 const { body } = require("express-validator");
 const swaggerUi = require("swagger-ui-express");
 const swaggerSpec = require("./config/swagger");
@@ -29,7 +32,9 @@ const corsOptions = {
 
   methods: ["GET", "POST", "PUT", "PATCH", "DELETE"],
 
-  allowedHeaders: ["Content-Type", "Authorization"]
+  allowedHeaders: ["Content-Type", "Authorization", "X-Request-Id"],
+
+  exposedHeaders: ["X-Request-Id"]
 };
 
 
@@ -56,6 +61,9 @@ app.use(helmet());
 // CORS configuration
 app.use(cors(corsOptions));
 
+// Assign request ID, establish AsyncLocalStorage context, and log completion
+app.use(requestTracing);
+
 // Limit incoming JSON payload size
 app.use(express.json({ limit: "10kb" }));
 
@@ -65,12 +73,6 @@ app.use(
   swaggerUi.serve,
   swaggerUi.setup(swaggerSpec)
 );
-
-// Request debug logging
-app.use((req, res, next) => {
-  logger.debug(`Incoming request: ${req.method} ${req.originalUrl}`);
-  next();
-});
 
 // Health check
 app.get("/", (req, res) => {
@@ -182,15 +184,6 @@ app.use("/api/v1/notifications", notificationRoutes);
 
 // Transaction routes
 app.use("/api/v1/transactions", transactionRoutes);
-
-//every incoming HTTP request will automatically be logged.
-app.use(
-  morgan("combined", {
-    stream: {
-      write: (message) => logger.http(message.trim())
-    }
-  })
-);
 
 
 // Demo products endpoint with caching
@@ -342,7 +335,11 @@ if (process.env.NODE_ENV !== "production") {
 
 // Unknown routes
 app.use((req, res) => {
-  logger.warn(`Route not found: ${req.method} ${req.originalUrl}`);
+  logger.warn("Route not found", {
+    event: "route_not_found",
+    method: req.method,
+    path: getSafeRequestPath(req)
+  });
   res.status(404).json({
     success: false,
     message: "Route not found"

@@ -1,18 +1,24 @@
 const logger = require("../utils/logger");
 const { classifyDatabaseError } = require("../utils/dbResilience");
+const { getRequestId } = require("../utils/requestContext");
+const { getSafeRequestPath } = require("./requestTracing.middleware");
 
 const errorHandler = (err, req, res, next) => {
   if (res.headersSent) {
     return next(err);
   }
 
+  const requestId = req.id || getRequestId();
+  const safePath = getSafeRequestPath(req);
+
   // Invalid JSON
   if (err.type === "entity.parse.failed") {
     logger.warn("Invalid JSON request body", {
       event: "request_parse_error",
       category: "validation_error",
+      requestId,
       method: req.method,
-      path: req.originalUrl
+      path: safePath
     });
 
     return res.status(400).json({
@@ -26,8 +32,9 @@ const errorHandler = (err, req, res, next) => {
     logger.warn("PostgreSQL unique constraint conflict", {
       event: "db_conflict",
       category: "db_unique_violation",
+      requestId,
       method: req.method,
-      path: req.originalUrl,
+      path: safePath,
       errorCode: err.code
     });
 
@@ -46,9 +53,12 @@ const errorHandler = (err, req, res, next) => {
     ? "application_error"
     : dbClassification.category;
 
-  logger.error(`${req.method} ${req.originalUrl} | ${statusCode} | ${err.message}`, {
+  logger.error(`${req.method} ${safePath} | ${statusCode} | ${err.message}`, {
     event: "request_error",
     category,
+    requestId,
+    method: req.method,
+    path: safePath,
     statusCode,
     errorCode: err.code || null
   });
