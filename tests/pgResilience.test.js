@@ -49,7 +49,10 @@ describe("Day 25 - PostgreSQL Resilience", () => {
 
     beforeEach(() => {
         process.env.JWT_SECRET = TEST_SECRET;
-        token = createToken({ id: 1 });
+        token = createToken({
+            id: 1,
+            exp: Math.floor(Date.now() / 1000) + 3600
+        });
         pool.connect.mockReset();
         pool.query.mockReset();
     });

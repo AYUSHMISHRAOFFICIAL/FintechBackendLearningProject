@@ -35,7 +35,14 @@ function verifyJwtHs256(token, secret) {
 
   const payload = JSON.parse(base64UrlToBuffer(encodedPayload).toString("utf8"));
 
-  if (payload.exp !== undefined && Date.now() >= Number(payload.exp) * 1000) {
+  if (
+    typeof payload.exp !== "number" ||
+    !Number.isFinite(payload.exp)
+  ) {
+    throw new Error("Invalid token expiry");
+  }
+
+  if (Date.now() >= payload.exp * 1000) {
     throw new Error("Token expired");
   }
 

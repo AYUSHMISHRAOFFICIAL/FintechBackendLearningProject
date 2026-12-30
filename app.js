@@ -32,7 +32,12 @@ const corsOptions = {
 
   methods: ["GET", "POST", "PUT", "PATCH", "DELETE"],
 
-  allowedHeaders: ["Content-Type", "Authorization", "X-Request-Id"],
+  allowedHeaders: [
+    "Content-Type",
+    "Authorization",
+    "X-Request-Id",
+    "Idempotency-Key"
+  ],
 
   exposedHeaders: ["X-Request-Id"]
 };
@@ -42,6 +47,8 @@ const userRoutes = require("./routes/user.routes");
 const authRoutes = require("./routes/auth.routes");
 const transferRoutes = require("./routes/transferRoutes");
 const notificationRoutes = require("./routes/notificationRoutes");
+const { metricsMiddleware } = require("./middleware/metrics.middleware");
+const { metricsCollector } = require("./utils/metrics");
 const transactionRoutes = require("./routes/transactionRoutes");
 const { apiLimiter, loginLimiter } = require("./middleware/rateLimiter");
 const validateRequest = require("./middleware/validation");
@@ -63,6 +70,9 @@ app.use(cors(corsOptions));
 
 // Assign request ID, establish AsyncLocalStorage context, and log completion
 app.use(requestTracing);
+
+// Collect HTTP request metrics
+app.use(metricsMiddleware);
 
 // Limit incoming JSON payload size
 app.use(express.json({ limit: "10kb" }));
@@ -166,6 +176,32 @@ app.get("/health/ready", async (req, res) => {
     });
   }
 });
+
+// Development metrics endpoint
+if (process.env.NODE_ENV !== "production") {
+  app.get("/metrics", (req, res) => {
+    try {
+      const snapshot = metricsCollector.getSnapshot();
+
+      return res.status(200).json({
+        success: true,
+        service: "FinPay API",
+        metrics: snapshot
+      });
+
+    } catch (error) {
+      logger.error("Metrics collection failed", {
+        event: "metrics_collection_failed",
+        errorCode: error.code || null
+      });
+
+      return res.status(500).json({
+        success: false,
+        message: "Unable to collect metrics"
+      });
+    }
+  });
+}
 
 // Apply general rate limiting to API routes
 app.use("/api/", apiLimiter);

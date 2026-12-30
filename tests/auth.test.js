@@ -97,7 +97,7 @@ describe("FinPay Authentication Tests", () => {
     test("03 - Reject JWT with invalid signature", async () => {
 
         const token = createToken(
-            { id: 1 },
+            { id: 1, exp: Math.floor(Date.now() / 1000) + 3600 },
             "incorrect_secret"
         );
 
@@ -132,7 +132,10 @@ describe("FinPay Authentication Tests", () => {
 
     test("05 - Reject JWT with invalid user ID", async () => {
 
-        const token = createToken({ id: 0 });
+        const token = createToken({
+            id: 0,
+            exp: Math.floor(Date.now() / 1000) + 3600
+        });
 
         const response = await request(app)
             .post("/api/v1/transfers")
@@ -147,7 +150,10 @@ describe("FinPay Authentication Tests", () => {
 
     test("06 - Valid JWT should pass authentication", async () => {
 
-        const token = createToken({ id: 1 });
+        const token = createToken({
+            id: 1,
+            exp: Math.floor(Date.now() / 1000) + 3600
+        });
 
         const client = {
             query: jest.fn(async (sql) => {
@@ -190,7 +196,10 @@ describe("FinPay Authentication Tests", () => {
 
         delete process.env.JWT_SECRET;
 
-        const token = createToken({ id: 1 });
+        const token = createToken({
+            id: 1,
+            exp: Math.floor(Date.now() / 1000) + 3600
+        });
 
         const response = await request(app)
             .post("/api/v1/transfers")
@@ -206,7 +215,10 @@ describe("FinPay Authentication Tests", () => {
     });
 
     test("08 - Reject transfer from another user's account", async () => {
-        const token = createToken({ id: 1 });
+        const token = createToken({
+            id: 1,
+            exp: Math.floor(Date.now() / 1000) + 3600
+        });
 
         const client = {
             query: jest.fn(async (sql) => {
@@ -241,6 +253,83 @@ describe("FinPay Authentication Tests", () => {
         expect(response.statusCode).toBe(403);
         expect(response.body.message).toBe("Unauthorized account access");
         expect(client.release).toHaveBeenCalledTimes(1);
+    });
+
+    test("09 - Reject JWT with missing exp claim", async () => {
+        const token = createToken({ id: 1 });
+
+        const response = await request(app)
+            .post("/api/v1/transfers")
+            .set("Authorization", `Bearer ${token}`)
+            .send({});
+
+        expect(response.statusCode).toBe(401);
+        expect(response.body.message).toBe("Invalid or expired token");
+    });
+
+    test("10 - Reject JWT with string exp claim", async () => {
+        const token = createToken({
+            id: 1,
+            exp: String(Math.floor(Date.now() / 1000) + 3600)
+        });
+
+        const response = await request(app)
+            .post("/api/v1/transfers")
+            .set("Authorization", `Bearer ${token}`)
+            .send({});
+
+        expect(response.statusCode).toBe(401);
+        expect(response.body.message).toBe("Invalid or expired token");
+    });
+
+    test("11 - Reject JWT with null exp claim", async () => {
+        const token = createToken({
+            id: 1,
+            exp: null
+        });
+
+        const response = await request(app)
+            .post("/api/v1/transfers")
+            .set("Authorization", `Bearer ${token}`)
+            .send({});
+
+        expect(response.statusCode).toBe(401);
+        expect(response.body.message).toBe("Invalid or expired token");
+    });
+
+    test("12 - Reject JWT with non-finite exp claim (Infinity via JSON overflow)", async () => {
+        const header = Buffer.from(JSON.stringify({ alg: "HS256", typ: "JWT" })).toString("base64url");
+        const payload = Buffer.from('{"id":1,"exp":1e309}').toString("base64url");
+        const unsigned = `${header}.${payload}`;
+        const sig = crypto.createHmac("sha256", TEST_SECRET).update(unsigned).digest("base64url");
+        const token = `${unsigned}.${sig}`;
+
+        const response = await request(app)
+            .post("/api/v1/transfers")
+            .set("Authorization", `Bearer ${token}`)
+            .send({});
+
+        expect(response.statusCode).toBe(401);
+        expect(response.body.message).toBe("Invalid or expired token");
+    });
+
+    test("13 - Reject JWT with unsupported signing algorithm", async () => {
+        const header = Buffer.from(JSON.stringify({ alg: "none", typ: "JWT" })).toString("base64url");
+        const payload = Buffer.from(JSON.stringify({
+            id: 1,
+            exp: Math.floor(Date.now() / 1000) + 3600
+        })).toString("base64url");
+        const unsigned = `${header}.${payload}`;
+        const sig = crypto.createHmac("sha256", TEST_SECRET).update(unsigned).digest("base64url");
+        const token = `${unsigned}.${sig}`;
+
+        const response = await request(app)
+            .post("/api/v1/transfers")
+            .set("Authorization", `Bearer ${token}`)
+            .send({});
+
+        expect(response.statusCode).toBe(401);
+        expect(response.body.message).toBe("Invalid or expired token");
     });
 
 });
