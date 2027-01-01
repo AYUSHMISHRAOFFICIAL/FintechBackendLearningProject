@@ -14,6 +14,74 @@ const {
     safeRollback
 } = require("../utils/dbResilience");
 
+/**
+ * @swagger
+ * /api/v1/transfers:
+ *   post:
+ *     summary: Execute a financial transfer
+ *     description: >
+ *       Transfers funds between two accounts owned by the authenticated user
+ *       as the sender. Requires an idempotency key to prevent duplicate
+ *       processing. Reusing the same key with different request details
+ *       returns a conflict.
+ *     tags:
+ *       - Transfers
+ *     security:
+ *       - bearerAuth: []
+ *     parameters:
+ *       - in: header
+ *         name: Idempotency-Key
+ *         required: true
+ *         description: >
+ *           Unique request key, maximum 255 characters.
+ *           Allowed characters are letters, numbers, dot, underscore,
+ *           colon and hyphen.
+ *         schema:
+ *           type: string
+ *           maxLength: 255
+ *           pattern: '^[a-zA-Z0-9._:-]+$'
+ *         example: transfer-unique-001
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             required:
+ *               - sender_account_id
+ *               - receiver_account_id
+ *               - amount
+ *             properties:
+ *               sender_account_id:
+ *                 type: integer
+ *                 minimum: 1
+ *                 example: 5
+ *               receiver_account_id:
+ *                 type: integer
+ *                 minimum: 1
+ *                 example: 1
+ *               amount:
+ *                 type: string
+ *                 pattern: '^(0|[1-9]\d*)(\.\d{1,2})?$'
+ *                 example: "100.00"
+ *     responses:
+ *       201:
+ *         description: Transfer successful
+ *       400:
+ *         description: Invalid transfer details or insufficient balance
+ *       401:
+ *         description: Authentication required
+ *       403:
+ *         description: Unauthorized sender account access
+ *       404:
+ *         description: Account not found
+ *       409:
+ *         description: Idempotency key conflict or request still processing
+ *       429:
+ *         description: Transfer rate limit exceeded
+ *       500:
+ *         description: Transfer failed
+ */
 router.post(
     "/",
     authenticateToken,
